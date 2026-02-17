@@ -1,0 +1,138 @@
+-- SERVICES
+local ServerStorage = game:GetService("ServerStorage")
+local Workspace = game:GetService("Workspace")
+local Players = game:GetService("Players")
+
+local brainrotsFolder = ServerStorage:WaitForChild("Brainrots")
+
+-- ================= CONFIGURATION =================
+local SETTINGS = {
+	SpawnInterval = 2.7,
+	DespawnTime = 30,
+	RandomRotation = true,
+	StatName = "Brainrots", -- The name of the currency/stat
+}
+
+local RARITY_CONFIG = {
+	Common   = {Weight = 60},
+	Uncommon = {Weight = 30},
+	Rare     = {Weight = 10},
+	Godly    = {Weight = 1},
+}
+
+local ANIMATIONS = {
+	-- ["ModelName"] = "rbxassetid://ID_HERE",
+}
+-- =================================================
+
+-- LEADERBOARD SYSTEM
+Players.PlayerAdded:Connect(function(player)
+	local leaderstats = Instance.new("Folder")
+	leaderstats.Name = "leaderstats"
+	leaderstats.Parent = player
+
+	local brainrotStat = Instance.new("IntValue")
+	brainrotStat.Name = SETTINGS.StatName
+	brainrotStat.Value = 0
+	brainrotStat.Parent = leaderstats
+end)
+
+-- SPAWNER LOGIC
+local occupiedSpawners = {}
+
+local function getSpawners()
+	local spawners = {}
+	for _, obj in pairs(Workspace:GetDescendants()) do
+		if obj:IsA("BasePart") and obj.Name == "Spawner" then
+			table.insert(spawners, obj)
+		end
+	end
+	return spawners
+end
+
+local spawners = getSpawners()
+
+local function rollRarity()
+	local totalWeight = 0
+	for _, data in pairs(RARITY_CONFIG) do totalWeight += data.Weight end
+	local randomRoll = math.random(1, totalWeight)
+	local currentSum = 0
+	for rarityName, data in pairs(RARITY_CONFIG) do
+		currentSum += data.Weight
+		if randomRoll <= currentSum then return rarityName end
+	end
+end
+
+local function spawnBrainrot()
+	-- Find free spawner
+	local freeSpawner = nil
+	for _, s in pairs(spawners) do
+		if not occupiedSpawners[s] then freeSpawner = s break end
+	end
+	
+	if not freeSpawner then return end
+
+	local rarityName = rollRarity()
+	local possible = {}
+	for _, b in pairs(brainrotsFolder:GetChildren()) do
+		if b:FindFirstChild("Rarity") and b.Rarity.Value == rarityName then
+			table.insert(possible, b)
+		end
+	end
+	
+	local template = #possible > 0 and possible[math.random(1, #possible)] or nil
+	if not template then return end
+
+	local brainrot = template:Clone()
+	
+	-- Anchor and Parent
+	for _, part in pairs(brainrot:GetDescendants()) do
+		if part:IsA("BasePart") then part.Anchored = true end
+	end
+	brainrot.Parent = Workspace
+
+	-- Positioning (Fixes the "Under Map" bug)
+	local modelSize = brainrot:GetExtentsSize()
+	local verticalOffset = (freeSpawner.Size.Y / 2) + (modelSize.Y / 2)
+	local spawnCFrame = freeSpawner.CFrame * CFrame.new(0, verticalOffset, 0)
+	
+	if SETTINGS.RandomRotation then
+		spawnCFrame = spawnCFrame * CFrame.Angles(0, math.rad(math.random(0, 360)), 0)
+	end
+	brainrot:PivotTo(spawnCFrame)
+
+	-- Occupy spawner
+	occupiedSpawners[freeSpawner] = brainrot
+
+	-- Click to Collect Logic
+	local clickDetector = Instance.new("ClickDetector")
+	clickDetector.Parent = brainrot.PrimaryPart or brainrot:FindFirstChildWhichIsA("BasePart")
+	
+	clickDetector.MouseClick:Connect(function(player)
+		local stats = player:FindFirstChild("leaderstats")
+		if stats then
+			stats[SETTINGS.StatName].Value += 1
+			brainrot:Destroy()
+			occupiedSpawners[freeSpawner] = nil
+		end
+	end)
+
+	-- Auto Despawn
+	task.delay(SETTINGS.DespawnTime, function()
+		if brainrot and brainrot.Parent then
+			brainrot:Destroy()
+			occupiedSpawners[freeSpawner] = nil
+		end
+	end)
+end
+
+-- MAIN LOOP
+while true do
+	spawnBrainrot()
+	task.wait(SETTINGS.SpawnInterval)
+end
+
+while true do
+	spawnBrainrot()
+	task.wait(SpawnInterval)
+end
